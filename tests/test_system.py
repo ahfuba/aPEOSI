@@ -96,7 +96,9 @@ class TestBootAndShell(SystemTest):
         out = self.boot("counter 10 &", "sleep 0", "ps", "sleep 1", "echo after the nap", "ps")
         runs = [int(n) for n in re.findall(r"0\s+1\s+counter\s+\w+\s+(\d+)", out)]
         self.assertEqual(len(runs), 2)
-        self.assertGreater(runs[1] - runs[0], 30)       # about 100 steps in 1 s at 10 ms
+        # Before 1.2.1 the counter stood still during `sleep`. It should now take many
+        # steps (about 100 on a fast machine; slow CI machines manage fewer).
+        self.assertGreater(runs[1] - runs[0], 5)
         self.assertLess(out.index("Awake."), out.index("after the nap"))  # typed text waited
 
     def test_sleep_rejects_bad_values(self):

@@ -121,15 +121,23 @@ class FileSystemManager:
         for part in rest.split('/'):
             if part in ('', '.'):
                 continue
+            if ':' in part:
+                # A drive letter in the middle of a path ("../C:/x") would make the
+                # host jump to another drive on Windows: never a valid aPEOSI path.
+                return None
             if part == '..':
                 if parts:
                     parts.pop()
             else:
                 parts.append(part)
-        root = self.mounted_drives[drive]['path']
+        root = os.path.abspath(self.mounted_drives[drive]['path'])
         host = os.path.abspath(os.path.join(root, *parts))
-        if os.path.commonpath([os.path.abspath(root), host]) != os.path.abspath(root):
-            return None  # e.g. a symlink pointing outside the drive
+        try:
+            inside = os.path.commonpath([root, host]) == root
+        except ValueError:  # on another host drive altogether (Windows)
+            inside = False
+        if not inside:
+            return None
         return drive, '/' + '/'.join(parts), host
 
     def _get_host_path(self, virtual_path):

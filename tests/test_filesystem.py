@@ -85,7 +85,14 @@ class TestPaths(FileSystemTest):
     def test_reading_across_drives(self):
         self.fs.change_directory("B:")
         self.assertEqual(self.fs.read_file("A:/basic/note.txt"), "hello")
-        self.assertEqual(self.fs.read_file("../A:/x").startswith("Error"), True)
+        self.assertTrue(self.fs.read_file("../A:/x").startswith("Error"))
+
+    def test_drive_letters_inside_a_path_are_refused(self):
+        # On Windows, "C:" inside a path would jump to another host drive.
+        for path in ("../C:/x", "basic/C:/Windows", "A:/basic/D:"):
+            self.assertIsNone(self.fs._get_host_path(path), path)
+        self.assertIn("invalid", self.fs.change_directory("../C:/"))
+        self.assertEqual(self.cwd(), "A:/")
 
 
 class TestSystemProtection(FileSystemTest):
