@@ -8,12 +8,13 @@ Bug fixes only.
   running, and anything typed meanwhile runs after "Awake.".
 - **`cd` works across drives.** `cd B:/games` switches drive and folder correctly, `cd B:` goes to
   that drive's root, `..` at a drive's root stays at the root (as in DOS), and backslashes are
-  accepted (`cd basic\games`). Paths are resolved on the virtual drive, so they can never leave it.
+  accepted (`cd basic\games`). Paths are resolved on the virtual drive, so they can never leave it;
+  a drive letter inside a path (`../C:/x`), which could jump to another drive on Windows, is refused.
 - **The system folder is protected.** `A:/apeos` (aPEOSI's own code), and every folder containing
   it, can no longer be deleted, moved to the trash, removed, or written into: `force_dlt apeos`
   and `force_dlt /` answer "Access denied".
 - The trashbin can no longer be moved into itself.
-- 12 new tests (56 in total), including `tests/test_filesystem.py`.
+- 13 new tests (57 in total), including `tests/test_filesystem.py`.
 
 ## 1.2 (alpha)
 
