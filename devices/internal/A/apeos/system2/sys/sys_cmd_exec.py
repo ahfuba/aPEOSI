@@ -18,12 +18,116 @@ def _cmd_help(args, kernel, io_manager):
             print(f"  {cmd_name:<12} {' ':<19} - {desc}")
 
 def _cmd_list_tasks(args, kernel, io_manager):
-    """Lists all currently scheduled tasks."""
-    print(f"Scheduled tasks: {kernel.scheduler.get_scheduled_tasks()}")
+    """Lists processes by reading the process table straight out of aPE-RAM."""
+    from .aperam import STATE_NAMES
+    fg = kernel.proc_manager.foreground_pid
+    rows = [(slot, pcb) for slot, pcb in kernel.mem_manager.all_pcbs() if pcb["used"]]
+    if not rows:
+        print("No processes running.")
+        return
+    print(f"{'SLOT':>4} {'PID':>5}  {'NAME':<16} {'STATE':<11} {'RUNS':>8} {'PAGES':>5}  PT-FRAME")
+    for slot, pcb in rows:
+        mark = "*" if pcb["pid"] == fg else " "
+        print(f"{slot:>4} {pcb['pid']:>5}{mark} {pcb['name']:<16} {STATE_NAMES.get(pcb['state'], '?'):<11} "
+              f"{pcb['sched_count']:>8} {pcb['pages_mapped']:>5}  0x{pcb['pt_frame']:02X}")
+    print("(* = foreground)")
+
+def _parse_pid(args, usage):
+    if not args:
+        print(usage)
+        return None
+    try:
+        return int(args[0], 0)
+    except ValueError:
+        print(f"Error: '{args[0]}' is not a valid PID.")
+        return None
+
+def _cmd_kill(args, kernel, io_manager):
+    """Terminates a process."""
+    pid = _parse_pid(args, "Usage: kill <pid>")
+    if pid is not None and not kernel.proc_manager.terminate(pid, "killed"):
+        print(f"Error: no process with PID {pid}.")
+
+def _cmd_fg(args, kernel, io_manager):
+    """Brings a background process to the foreground."""
+    pid = _parse_pid(args, "Usage: fg <pid>")
+    if pid is not None and not kernel.proc_manager.set_foreground_process(pid):
+        print(f"Error: no process with PID {pid}.")
+
+def _cmd_mem(args, kernel, io_manager):
+    """Shows aPE-RAM usage and a map of every physical frame."""
+    from .aperam import FT_FREE, FT_KERNEL, FT_PAGETABLE, FT_USER, ft_decode
+    mm = kernel.mem_manager
+    lay = mm.layout
+    ram = kernel.board.ram
+    counts = mm.usage()
+    print(f"aPE-RAM: {ram.name}  {lay.size:,} bytes = {lay.num_pages} frames x {lay.page_size} bytes")
+    print(f"  kernel {counts[FT_KERNEL]}  page tables {counts[FT_PAGETABLE]}  "
+          f"user {counts[FT_USER]}  free {counts[FT_FREE]}")
+    print("Frame map  (K kernel, T page table, 0-F user page of PCB slot, . free):")
+    symbols = []
+    for entry in mm.frame_table():
+        ftype, owner = ft_decode(entry)
+        symbols.append({FT_FREE: ".", FT_KERNEL: "K", FT_PAGETABLE: "T"}.get(ftype, f"{owner:X}"))
+    for start in range(0, len(symbols), 64):
+        print(f"  0x{start:02X}  {''.join(symbols[start:start + 64])}")
+
+def _cmd_lsdev(args, kernel, io_manager):
+    """Lists the motherboard's sockets and what is plugged into them."""
+    from .apedev import class_name
+    mb = kernel.motherboard
+    if mb is None or not mb.sockets:
+        print("This motherboard has no sockets.")
+        return
+    print(f"Motherboard: {kernel.board.name}")
+    print(f"  {'SOCKET':<7}{'TYPE':<5}{'DEVICE':<15}{'FUNCTION':<10}{'I/O PORTS':<14}{'IRQ':<5}{'INTERRUPTS':>10}")
+    for sock in mb.sockets:
+        model = sock.desc.model if sock.desc else "(empty)"
+        ports = (f"{sock.io_base:04X}-{sock.io_base + sock.io_size - 1:04X}"
+                 if sock.io_base is not None else "-")
+        irq = "-" if sock.irq is None else str(sock.irq)
+        count = "-" if sock.irq is None else f"{mb.irq_counts[sock.irq]:,}"
+        note = ""
+        if sock.controller:
+            note = f"  via {sock.controller}"
+        if sock.irq is not None and mb.irq_mask & (1 << sock.irq):
+            note += "  (IRQ masked: no driver)"
+        if sock.faulted:
+            note += f"  FAULT: {sock.faulted}"
+        print(f"  {sock.id:<7}{class_name(sock.type):<5}{model:<15}{sock.function or '-':<10}{ports:<14}"
+              f"{irq:<5}{count:>10}{note}")
+    print("Device files are in motherboard/; inspect one with: python ape_devkit.py info motherboard/bus0.apebus")
+
+def _cmd_peek(args, kernel, io_manager):
+    """Hex-dumps part of a process's virtual memory."""
+    if len(args) < 2:
+        print("Usage: peek <pid> <addr> [length]   (numbers may be hex, e.g. 0x100)")
+        return
+    try:
+        pid, addr = int(args[0], 0), int(args[1], 0)
+        length = int(args[2], 0) if len(args) > 2 else 64
+    except ValueError:
+        print("Error: pid, addr and length must be numbers.")
+        return
+    process = kernel.proc_manager.get(pid)
+    if process is None:
+        print(f"Error: no process with PID {pid}.")
+        return
+    mm = kernel.mem_manager
+    for row in range(addr, addr + max(length, 0), 16):
+        try:
+            data = mm.load(process.slot, row, min(16, addr + length - row))
+            paddr = mm.translate(process.slot, row)
+        except Exception as e:
+            print(f"  v0x{row:04X}  {e}")
+            break
+        hexes = " ".join(f"{b:02X}" for b in data)
+        text = "".join(chr(b) if 32 <= b < 127 else "." for b in data)
+        print(f"  v0x{row:04X} -> p0x{paddr:05X}  {hexes:<47}  {text}")
 
 def _cmd_exit(args, kernel, io_manager):
     """Exits the current session or application."""
-    print("Shutting down aPEOS-I...")
+    print("Shutting down aPEOSI...")
     kernel.running = False
 
 def _cmd_time(args, kernel, io_manager):
@@ -67,7 +171,7 @@ def _cmd_logdate(args, kernel, io_manager):
 
 def _cmd_version(args, kernel, io_manager):
     """Displays the current system version."""
-    print(f"aPEOS-I Version: {kernel.apeos_version}")
+    print(f"aPEOSI Version: {kernel.apeos_version}")
 
 def _cmd_fetchbanana(args, kernel, io_manager):
     """Fetches system information alongside a banana ASCII art."""
@@ -121,6 +225,7 @@ def _cmd_cmd_info(args, kernel, io_manager):
         print("Usage: cmd_info <command_name>")
         return
     cmd_to_find = args[0].lower()
+    cmd_to_find = io_manager.aliases.get(cmd_to_find, cmd_to_find)
     if cmd_to_find in io_manager.commands:
         info = io_manager.commands[cmd_to_find]
         print(f"Info for command '{cmd_to_find}':")
@@ -134,9 +239,14 @@ def _cmd_cmd_info(args, kernel, io_manager):
 def _cmd_sysinfo(args, kernel, io_manager):
     """Displays system information including OS name and version."""
     print("--- System Information ---")
-    print(f"aPEOS-I Version: {kernel.apeos_version}")
+    print(f"aPEOSI Version: {kernel.apeos_version}")
     print(f"Base OS:         {kernel.os_name}")
     print(f"Base OS Version: {kernel.os_version}")
+    board = kernel.board
+    print(f"Motherboard:     {board.name}")
+    print(f"CPU:             {board.cpu.name} ({board.cpu.clock_hz} Hz)")
+    print(f"RAM:             {board.ram.name} ({board.ram.size:,} bytes, {board.ram.page_size}-byte pages)")
+    print(f"RAM file:        {board.ram_file}")
     print("--------------------------")
 
 def _cmd_dir(args, kernel, io_manager):
@@ -243,7 +353,7 @@ def _launch_app(app_info, args, kernel, io_manager, is_background):
     if not module_name or not class_name:
         print(f"Error: Application '{app_info.get('command')}' is not configured correctly.")
         print("Required fields 'app_module' and 'app_class' are missing in sys_cmd.csv.")
-        return
+        return None
 
     try:
         # Dynamically import the module
@@ -258,12 +368,13 @@ def _launch_app(app_info, args, kernel, io_manager, is_background):
         
         # Create a process instead of running it directly
         is_foreground = not is_background
-        kernel.proc_manager.create_process(app_instance, app_info['command'], is_foreground)
+        return kernel.proc_manager.create_process(app_instance, app_info['command'], is_foreground)
     except ImportError as e:
         print(f"Error: Could not find application module: {module_name}")
         print(f"Import Error: {e}")
     except (AttributeError, Exception) as e:
         print(f"Error launching application '{class_name}': {e}")
+    return None
 
 # --- Command Dispatch Table ---
 # Maps command strings to their handler functions.
@@ -289,6 +400,11 @@ _COMMAND_HANDLERS = {
     "type": _cmd_type,
     "delete": _cmd_delete,
     "force_dlt": _cmd_force_dlt,
+    "kill": _cmd_kill,
+    "fg": _cmd_fg,
+    "mem": _cmd_mem,
+    "peek": _cmd_peek,
+    "lsdev": _cmd_lsdev,
 }
 
 def execute_command(command, args, kernel, io_manager, is_background=False):
