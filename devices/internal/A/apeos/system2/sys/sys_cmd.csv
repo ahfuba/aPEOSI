@@ -2,7 +2,7 @@ command,level,desc,alias,category,app_module,app_class,allow_bg
 time,1,"Displays the current system time.",clock,system,,,
 date,1,"Displays the current system date.",calendar,system,,,
 echo,1,"Outputs the provided text to the console.",print,utility,,,
-sleep,2,"Pauses execution for a specified number of seconds.",delay,utility,,,
+sleep,2,"Pauses the shell for a number of seconds; processes keep running.",delay,utility,,,
 logtime,1,"Logs the current time to the system log.",logclock,system,,,
 logdate,1,"Logs the current date to the system log.",logcalendar,system,,,
 banana,3,"Opens the BananaEditor text editor (its text lives in aPE-RAM).",be,app,sysApp.banana_editor.editor,BananaEditor,false

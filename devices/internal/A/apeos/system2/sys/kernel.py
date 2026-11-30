@@ -60,6 +60,7 @@ class Kernel:
         self.motherboard = motherboard    # sockets and devices (board.py)
         self.irq_handlers = {"TIMER": self._timer_irq}   # drivers, by device function
         self._unhandled_reported = set()
+        self.shell_busy_until = 0.0       # the shell's `sleep`: processes keep running meanwhile
 
         # Determine project root to find the 'devices' directory
         # kernel.py is at aPEOSI/devices/internal/A/apeos/system2/sys/
@@ -89,7 +90,9 @@ class Kernel:
 
     def _wants_input(self):
         fg = self.proc_manager.get_foreground_process()
-        return fg is None or fg.state == ProcessState.WAITING_FOR_INPUT
+        if fg is None:
+            return time.monotonic() >= self.shell_busy_until  # the shell is asleep
+        return fg.state == ProcessState.WAITING_FOR_INPUT
 
     def _next_wakeup(self):
         """Seconds until a sleeping process must run again (or None)."""
@@ -108,6 +111,11 @@ class Kernel:
 
         while self.running:
             try:
+                # --- the shell's sleep ends -------------------------------------
+                if self.shell_busy_until and time.monotonic() >= self.shell_busy_until:
+                    self.shell_busy_until = 0.0
+                    print("Awake.")
+
                 # --- INPUT ---------------------------------------------------
                 if self._wants_input():
                     if not prompt_shown:

@@ -26,6 +26,8 @@ class FileSystemManager:
         self.current_drive = None
         self.current_path = '/'  # Path relative to the current drive
         self.trashbin_path = None # Will be initialized after mounting
+        # aPEOSI's own code: devices/internal/A/apeos (this file is in apeos/system2/sys)
+        self.system_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
         self._mount_drives()
 
@@ -91,54 +93,65 @@ class FileSystemManager:
             return "[no drive]"
         return self.current_drive + self.current_path
 
-    def _get_host_path(self, virtual_path):
+    def _resolve(self, virtual_path):
         """
-        Converts a virtual path (e.g., 'A:/system') to a real host OS path.
-        Returns None if the path is invalid.
+        Resolves a virtual path like 'A:/basic', 'B:', '../x' or 'basic\\x'.
+        Returns (drive_letter, virtual_path_on_drive, host_path), or None if
+        the drive doesn't exist.
+
+        '.' and '..' are resolved here, on the virtual path, so '..' at a
+        drive's root simply stays at the root (as in DOS). A path can never
+        leave its drive.
         """
-        # An absolute path starts with a drive letter, e.g., "A:/..." or "A:"
-        # A relative path does not.
-        if not (len(virtual_path) > 1 and virtual_path[1] == ':' and virtual_path[0].isalpha()):
-            # It's a relative path, combine with current context.
-            # Replace backslashes with forward slashes for consistency.
+        path = virtual_path.replace('\\', '/').strip()
+        if len(path) >= 2 and path[1] == ':' and path[0].isalpha():
+            drive, rest = f"{path[0].upper()}:", path[2:]
+            base = [] if rest.startswith('/') or rest == '' else None
+        else:
             if not self.current_drive:
                 return None
-            # Construct an absolute virtual path from the relative one
-            current_full_path = self.get_full_current_path()
-            # Use string joining with forward slashes to avoid os-specific separators
-            if current_full_path.endswith('/'):
-                full_virtual_path = current_full_path + virtual_path
-            else:
-                full_virtual_path = current_full_path + '/' + virtual_path
-        else:
-            # It's an absolute path
-            full_virtual_path = virtual_path
-
-        # Normalize path to use forward slashes and split drive from path
-        if ':' in full_virtual_path:
-            drive, path_part = full_virtual_path.split(':', 1)
-        else:
-            drive = self.current_drive.strip(':')
-            path_part = full_virtual_path
-
-        drive_letter = f"{drive.upper()}:"
-
-        if drive_letter not in self.mounted_drives:
-            return None # Invalid drive
-
-        drive_root_path = self.mounted_drives[drive_letter]['path']
-
-        # Normalize the path and prevent directory traversal attacks (e.g., '..')
-        # The path part starts with '\', so we strip it for os.path.join
-        relative_path = path_part.strip('/')
-        host_path = os.path.join(drive_root_path, relative_path)
-        
-        # Security check: ensure the resolved path is still within the drive's directory
-        if os.path.commonpath([drive_root_path, os.path.abspath(host_path)]) != drive_root_path:
-            print("FSManager Security Warning: Path traversal attempt detected and blocked.")
+            drive, rest = self.current_drive, path
+            base = [] if rest.startswith('/') else None
+        if drive not in self.mounted_drives:
             return None
+        if base is None:  # relative: start from the current directory (on that drive)
+            start = self.current_path if drive == self.current_drive else '/'
+            base = [p for p in start.split('/') if p]
+        parts = base
+        for part in rest.split('/'):
+            if part in ('', '.'):
+                continue
+            if part == '..':
+                if parts:
+                    parts.pop()
+            else:
+                parts.append(part)
+        root = self.mounted_drives[drive]['path']
+        host = os.path.abspath(os.path.join(root, *parts))
+        if os.path.commonpath([os.path.abspath(root), host]) != os.path.abspath(root):
+            return None  # e.g. a symlink pointing outside the drive
+        return drive, '/' + '/'.join(parts), host
 
-        return os.path.abspath(host_path)
+    def _get_host_path(self, virtual_path):
+        """Converts a virtual path (e.g., 'A:/system') to a real host path, or None."""
+        resolved = self._resolve(virtual_path)
+        return resolved[2] if resolved else None
+
+    def _protected(self, host_path):
+        """
+        True if changing host_path would damage aPEOSI itself. The OS's code
+        lives on drive A: (A:/apeos), so it, and every folder that contains it,
+        is off limits for writing, moving and deleting.
+        """
+        target = os.path.abspath(host_path)
+        system = self.system_path
+        try:
+            return os.path.commonpath([target, system]) in (target, system)
+        except ValueError:  # different drives on Windows
+            return False
+
+    def _denied(self, path):
+        return f"Access denied: '{path}' is part of the aPEOSI system."
 
     def list_directory(self, path='.'):
         """
@@ -186,6 +199,8 @@ class FileSystemManager:
         host_path = self._get_host_path(path)
         if not host_path:
             return f"Error: Invalid path '{path}'."
+        if self._protected(host_path):
+            return self._denied(path)
         if os.path.isdir(host_path):
             return f"Error: Cannot write to '{path}', it is a directory."
         
@@ -201,6 +216,8 @@ class FileSystemManager:
         host_path = self._get_host_path(path)
         if not host_path:
             return f"Error: Invalid path '{path}'."
+        if self._protected(host_path):
+            return self._denied(path)
         if os.path.exists(host_path):
             return f"Error: Directory or file '{path}' already exists."
         try:
@@ -214,6 +231,8 @@ class FileSystemManager:
         host_path = self._get_host_path(path)
         if not host_path or not os.path.isdir(host_path):
             return f"Error: '{path}' is not a directory."
+        if self._protected(host_path):
+            return self._denied(path)
         try:
             os.rmdir(host_path)
             return None # Success
@@ -229,6 +248,11 @@ class FileSystemManager:
         host_path = self._get_host_path(path)
         if not host_path or not os.path.exists(host_path):
             return f"Error: File or directory '{path}' not found."
+        if self._protected(host_path):
+            return self._denied(path)
+        trash = os.path.abspath(self.trashbin_path)
+        if os.path.commonpath([os.path.abspath(host_path), trash]) == os.path.abspath(host_path):
+            return f"Error: '{path}' contains the trashbin; it can't be moved into itself."
 
         # Create trashbin if it doesn't exist
         if not os.path.exists(self.trashbin_path):
@@ -254,6 +278,8 @@ class FileSystemManager:
         host_path = self._get_host_path(path)
         if not host_path or not os.path.exists(host_path):
             return f"Error: File or directory '{path}' not found."
+        if self._protected(host_path):
+            return self._denied(path)
 
         try:
             if os.path.isfile(host_path) or os.path.islink(host_path):
@@ -269,39 +295,19 @@ class FileSystemManager:
 
     def change_directory(self, path):
         """
-        Changes the current working directory or drive.
-        Returns an error message string on failure, None on success.
+        Changes the current directory, and the current drive if the path
+        names one ('B:', 'B:/games', '..'). Returns an error message, or None.
         """
         if not self.current_drive:
             return "Error: No drive is currently selected."
-
-        # Handle drive change, e.g., 'cd A:'
-        if len(path) == 2 and path.endswith(':'):
-            drive_letter = path.upper()
-            if drive_letter in self.mounted_drives:
-                self.current_drive = drive_letter
-                # Optional: could also change current_path to root of new drive
-                # self.current_path = '\\'
-                return None
-            else:
-                return f"Error: Drive '{drive_letter}' not found."
-
-        # Get the real host path for the target virtual path
-        new_host_path = self._get_host_path(path)
-
-        if new_host_path is None:
+        resolved = self._resolve(path)
+        if resolved is None:
+            drive = path[:2].upper() if len(path) >= 2 and path[1] == ':' else None
+            if drive and drive not in self.mounted_drives:
+                return f"Error: Drive '{drive}' not found."
             return f"Error: Path '{path}' is invalid or not found."
-        
-        if not os.path.isdir(new_host_path):
+        drive, virtual, host = resolved
+        if not os.path.isdir(host):
             return f"Error: '{path}' is not a directory."
-
-        # If we got a valid directory, update the current path
-        # We need to convert the host path back to a virtual path
-        drive_root_path = self.mounted_drives[self.current_drive]['path']
-        relative_path = os.path.relpath(new_host_path, drive_root_path)
-
-        # aPEOSI paths use forward slashes and start with one
-        self.current_path = '/' + relative_path.replace('\\', '/')
-        if self.current_path == '/.': # relpath can return '.' for the root
-            self.current_path = '/'
+        self.current_drive, self.current_path = drive, virtual
         return None

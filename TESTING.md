@@ -8,13 +8,14 @@ Almost everything is tested automatically. The rest is a short manual check.
 python -m unittest discover tests
 ```
 
-About 45 tests, in about 10 seconds:
+About 55 tests, in about 10 seconds:
 
 | File | Checks |
 |---|---|
 | `tests/test_system.py` | boots the real aPEOSI, types commands into it and checks the output: the shell, processes, every example BASIC program, BASIC errors and keywords, SAVE/LOAD, Banana Editor, the devices, and how aPE-Watchdog reads RAM |
 | `tests/test_sockets.py` | the motherboard: I/O windows, interrupts, the timer, the UART and echo plug, faulty devices, board files |
 | `tests/test_devkit.py` | aPE-DevKit and the device file formats |
+| `tests/test_filesystem.py` | paths, drives, `cd`, and the protection of the system folder |
 
 System tests boot aPEOSI on a temporary board, so they never touch the files
 in `motherboard/`.

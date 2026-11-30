@@ -153,11 +153,16 @@ def _cmd_sleep(args, kernel, io_manager):
         return
     try:
         duration_sec = float(args[0])
-        print(f"Sleeping for {duration_sec} seconds...")
-        time_mgr.DELAY(duration_sec * 1000)
-        print("Awake.")
     except ValueError:
         print(f"Error: '{args[0]}' is not a valid number.")
+        return
+    if not 0 <= duration_sec <= 86400:
+        print("Error: sleep takes 0 to 86400 seconds.")
+        return
+    # Only the shell waits: processes and devices keep running, and anything
+    # typed meanwhile waits in the keyboard queue (the kernel prints "Awake.").
+    print(f"Sleeping for {duration_sec:g} seconds...")
+    kernel.shell_busy_until = time_mgr.get_system_time_monotonic() + duration_sec
 
 def _cmd_logtime(args, kernel, io_manager):
     """Logs the current time to the system log."""

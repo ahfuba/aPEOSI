@@ -53,7 +53,7 @@ Sockets:
   pci0   PCI  (empty)
   com1   SER  aPE-E1 Echo    ECHO
 ...
-aPEOSI 1.2 A:/> basic basic/hello.bas
+aPEOSI 1.2.1 A:/> basic basic/hello.bas
 HELLO FROM aPE-BASIC!
 1 SQUARED IS 1
 2 SQUARED IS 4
@@ -83,6 +83,7 @@ HELLO FROM aPE-BASIC!
 | [Naming scheme](NAMING.md) | how everything in aPEOSI is named |
 | [Roadmap](ROADMAP.md) | where the project is going |
 | [Testing](TESTING.md) | running the tests |
+| [Changelog](CHANGELOG.md) | what changed in each release |
 
 ## Status
 

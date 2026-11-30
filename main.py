@@ -11,7 +11,7 @@ from devices.internal.A.apeos.system2.sys.process_mgr import ProcessManager
 from devices.internal.A.apeos.system2.sys.kernel import Kernel
 from devices.internal.A.apeos.system2.sys.board import Motherboard, SocketError
 
-APEOSI_VERSION = "1.2"
+APEOSI_VERSION = "1.2.1"
 APEOSI_STAGE = "alpha"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 

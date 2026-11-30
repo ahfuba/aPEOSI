@@ -130,7 +130,7 @@ Rule: **every device arrives together with the software that uses it.**
       into a recording and plays it back at any speed
 
 ### Cleanup
-- [ ] Fix the [known issues](#-known-issues) below
+- [x] Fix the [known issues](#-known-issues) below *(1.2.1)*
 
 ---
 
@@ -258,10 +258,10 @@ and with something to observe in aPE-Watchdog.
 
 ## 🐞 Known issues
 
-- [ ] The shell's `sleep` command freezes everything while it runs (it should be a process or a system call)
-- [ ] `cd` to another drive (`cd B:/foo`) works out the path against the current drive
-- [ ] `force_dlt` can delete the OS's own files, because drive `A:` is the OS folder
-- [ ] Windows: the automated tests pass there in CI; Ctrl+C and the Watchdog window still need the [manual check](TESTING.md#manual-check-about-5-minutes)
+- [x] The shell's `sleep` froze everything while it ran *(fixed in 1.2.1: only the shell waits)*
+- [x] `cd` to another drive (`cd B:/foo`) worked out the path against the current drive *(fixed in 1.2.1)*
+- [x] `force_dlt` could delete the OS's own files *(fixed in 1.2.1: `A:/apeos` is protected)*
+- [x] Windows: automated tests pass in CI, and the [manual check](TESTING.md#manual-check-about-5-minutes) passed
 - [ ] On Windows, close aPE-Watchdog before booting with a different RAM size
 
 ---

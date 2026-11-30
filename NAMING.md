@@ -106,8 +106,8 @@ Standard languages keep their usual extensions. Formats that are aPE's own use `
 | OS subsystems (Python) | `<name>_mgr.py` | `mem_mgr.py`, `process_mgr.py` |
 | Hardware formats (Python) | `ape<class>.py` | `apedev.py`, `aperam.py` |
 | Python code | PEP 8: `snake_case` functions, `CapWords` classes | `alloc_frame()`, `MemoryManager` |
-| Version | `aPEOSI <major>.<minor>`, with a stage label while unstable | aPEOSI 1.2 (alpha) |
-| Shell prompt | `aPEOSI <version> <drive>:/<path>>` | `aPEOSI 1.2 A:/basic>` |
+| Version | `aPEOSI <major>.<minor>[.<patch>]`, with a stage label while unstable. A patch release only fixes bugs | aPEOSI 1.2.1 (alpha) |
+| Shell prompt | `aPEOSI <version> <drive>:/<path>>` | `aPEOSI 1.2.1 A:/basic>` |
 | Drives | one capital letter | `A:` |
 
 The folders `sysApp/` and `system2/` predate this scheme. They keep their names

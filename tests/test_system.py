@@ -63,8 +63,8 @@ class TestBootAndShell(SystemTest):
     def test_boot_and_shutdown(self):
         out = self.boot("ver")
         self.assertIn("Sockets:", out)
-        self.assertIn("aPEOSI 1.2 A:/>", out)
-        self.assertIn("aPEOSI Version: 1.2", out)
+        self.assertIn("aPEOSI 1.2.1 A:/>", out)
+        self.assertIn("aPEOSI Version: 1.2.1", out)
         self.assertIn("aPEOSI halted.", out)
 
     def test_end_of_input_shuts_down(self):
@@ -80,7 +80,7 @@ class TestBootAndShell(SystemTest):
         self.assertIn("Info for command 'list_tasks'", out)       # alias resolved
         self.assertIn("Unknown command: 'nosuchcommand'", out)
         self.assertIn("hi there", out)
-        self.assertIn("aPEOSI 1.2 A:/basic>", out)
+        self.assertIn("aPEOSI 1.2.1 A:/basic>", out)
         self.assertIn("primes.bas", out)
 
     def test_processes_and_memory(self):
@@ -91,6 +91,23 @@ class TestBootAndShell(SystemTest):
         self.assertIn("terminated. (killed)", out)
         self.assertIn("Error: no process with PID 99.", out)
         self.assertIn("No processes running.", out)
+
+    def test_sleep_lets_processes_run(self):
+        out = self.boot("counter 10 &", "sleep 0", "ps", "sleep 1", "echo after the nap", "ps")
+        runs = [int(n) for n in re.findall(r"0\s+1\s+counter\s+\w+\s+(\d+)", out)]
+        self.assertEqual(len(runs), 2)
+        self.assertGreater(runs[1] - runs[0], 30)       # about 100 steps in 1 s at 10 ms
+        self.assertLess(out.index("Awake."), out.index("after the nap"))  # typed text waited
+
+    def test_sleep_rejects_bad_values(self):
+        out = self.boot("sleep -1", "sleep abc")
+        self.assertIn("sleep takes 0 to 86400 seconds", out)
+        self.assertIn("'abc' is not a valid number", out)
+
+    def test_os_folder_is_protected(self):
+        out = self.boot("force_dlt apeos", "delete apeos", "rd apeos", "force_dlt /", "cd basic", "force_dlt ../apeos")
+        self.assertEqual(out.count("Access denied"), 5)
+        self.assertTrue(os.path.isdir(os.path.join(DRIVE_A, "apeos", "system2", "sys")))
 
     def test_bad_hardware_stops_the_bios(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -214,7 +231,7 @@ class TestWatchdogReader(unittest.TestCase):
             header = aperam.parse_header(reader.snapshot())
             reader._close()
         self.assertEqual((header["ram_name"], header["num_pages"], header["os_version"]),
-                         ("aPE-R16K", 64, "1.2 alpha"))
+                         ("aPE-R16K", 64, "1.2.1 alpha"))
 
 
 if __name__ == "__main__":

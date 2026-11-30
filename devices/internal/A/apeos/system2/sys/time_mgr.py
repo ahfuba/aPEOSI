@@ -5,6 +5,10 @@ def get_system_time():
     # get the current time on each call
     return time.time()
 
+def get_system_time_monotonic():
+    """Seconds from a clock that never jumps (for measuring waits)."""
+    return time.monotonic()
+
 def TIME_HH_MM():
     """Return the current time formatted as hh:mm."""
     # get the current time structure on each call
